@@ -1,0 +1,139 @@
+import { useState, useEffect } from 'react';
+import { AuthPage } from './components/AuthPage';
+import { TeacherDashboard } from './components/TeacherDashboard';
+import { StudentDashboard } from './components/StudentDashboard';
+import { supabase } from './utils/supabase/client';
+import { Toaster } from './components/ui/sonner';
+
+export default function App() {
+  const [user, setUser] = useState<any>(null);
+  const [userRole, setUserRole] = useState<'teacher' | 'student' | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+
+    const initializeApp = async () => {
+      console.log('SmartQuiz: Initializing app...');
+      try {
+        // Check for existing session
+        const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+        
+        if (sessionError) {
+          console.error('SmartQuiz: Session error:', sessionError);
+          setError(sessionError.message);
+        }
+        
+        if (mounted && session?.user) {
+          console.log('SmartQuiz: User logged in:', session.user.email);
+          setUser(session.user);
+          setUserRole(session.user.user_metadata.role || 'student');
+        } else {
+          console.log('SmartQuiz: No active session');
+        }
+      } catch (err) {
+        console.error('SmartQuiz: Initialization error:', err);
+        setError('Failed to initialize app');
+      } finally {
+        if (mounted) {
+          setLoading(false);
+          console.log('SmartQuiz: Initialization complete');
+        }
+      }
+    };
+
+    initializeApp();
+    
+    // Listen for auth changes
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      console.log('SmartQuiz: Auth event:', event);
+      
+      if (!mounted) return;
+      
+      if (event === 'SIGNED_OUT') {
+        setUser(null);
+        setUserRole(null);
+      } else if (event === 'SIGNED_IN' && session?.user) {
+        setUser(session.user);
+        setUserRole(session.user.user_metadata.role || 'student');
+      }
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  const handleLogin = (userData: any, role: 'teacher' | 'student') => {
+    console.log('SmartQuiz: Login handler called for:', role);
+    setUser(userData);
+    setUserRole(role);
+  };
+
+  const handleLogout = async () => {
+    console.log('SmartQuiz: Logout initiated');
+    try {
+      await supabase.auth.signOut();
+      setUser(null);
+      setUserRole(null);
+    } catch (err) {
+      console.error('SmartQuiz: Logout error:', err);
+    }
+  };
+
+  // Loading state
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-purple-50 to-blue-50 dark:from-gray-900 dark:to-gray-800">
+        <div className="text-center">
+          <div className="inline-block animate-spin rounded-full h-16 w-16 border-4 border-solid border-purple-600 border-r-transparent mb-4"></div>
+          <h2 className="text-2xl mb-2">Loading SmartQuiz...</h2>
+          <p className="text-muted-foreground">Please wait</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Error state
+  if (error) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-purple-50 to-blue-50">
+        <div className="text-center max-w-md p-8">
+          <div className="text-6xl mb-4">⚠️</div>
+          <h2 className="text-2xl mb-2">Initialization Error</h2>
+          <p className="text-muted-foreground mb-4">{error}</p>
+          <button
+            onClick={() => window.location.reload()}
+            className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700"
+          >
+            Reload App
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Not logged in - show auth page
+  if (!user || !userRole) {
+    return (
+      <>
+        <AuthPage onLogin={handleLogin} />
+        <Toaster />
+      </>
+    );
+  }
+
+  // Logged in - show appropriate dashboard
+  return (
+    <>
+      {userRole === 'teacher' ? (
+        <TeacherDashboard user={user} onLogout={handleLogout} />
+      ) : (
+        <StudentDashboard user={user} onLogout={handleLogout} />
+      )}
+      <Toaster />
+    </>
+  );
+}
